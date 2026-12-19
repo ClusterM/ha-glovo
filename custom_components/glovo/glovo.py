@@ -343,6 +343,35 @@ def _access_token_expires_at(access_token: str) -> int:
     return int(_decode_jwt_payload(access_token)["exp"])
 
 
+def get_account_id(token_json: str) -> str | None:
+    """Best-effort stable account identifier from a token JSON.
+
+    Glovo JWTs carry a `payload` claim that is itself a JSON string, e.g.
+    '{"userId": 123, "deviceId": 456, "grantType": "PASSWORD"}'. `userId` is
+    stable across refreshes (deviceId is not, so it is deliberately ignored).
+    """
+    try:
+        state = parse_token_json(token_json)
+    except (ValueError, RuntimeError):
+        return None
+    for key in ("refresh_token", "access_token"):
+        token = state.get(key)
+        if not isinstance(token, str):
+            continue
+        try:
+            claims = _decode_jwt_payload(token)
+            inner = claims.get("payload")
+            if isinstance(inner, str):
+                inner = json.loads(inner)
+            user_id = inner.get("userId") if isinstance(inner, dict) else None
+            user_id = user_id or claims.get("sub")
+        except (ValueError, IndexError, AttributeError):
+            continue
+        if user_id:
+            return str(user_id)
+    return None
+
+
 def parse_token_json(token_json: str) -> dict[str, Any]:
     """Parse token state from a JSON string. Empty/whitespace -> {}."""
     if not token_json or not token_json.strip():

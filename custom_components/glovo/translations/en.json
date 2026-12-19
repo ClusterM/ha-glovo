@@ -5,6 +5,7 @@
         "title": "Glovo",
         "description": "Paste the refresh token from glovoapp.com (localStorage key `glovo_refresh_token`).",
         "data": {
+          "name": "Account name",
           "refresh_token": "Refresh token",
           "scan_interval": "Update interval (seconds)"
         }
@@ -22,7 +23,8 @@
       "cannot_connect": "Failed to connect to Glovo."
     },
     "abort": {
-      "single_instance_allowed": "Glovo is already configured.",
+      "already_configured": "This Glovo account is already configured.",
+      "wrong_account": "The token belongs to a different Glovo account.",
       "reauth_successful": "Re-authentication was successful."
     }
   },

@@ -53,7 +53,7 @@ class GlovoDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         super().__init__(
             hass,
             _LOGGER,
-            name=DOMAIN,
+            name=f"{DOMAIN} {entry.title}",
             config_entry=entry,
             update_interval=self._base_interval,
         )

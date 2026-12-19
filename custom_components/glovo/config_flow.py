@@ -19,8 +19,10 @@ from homeassistant.helpers import selector
 from . import glovo
 from .const import (
     CONF_REFRESH_TOKEN,
+    CONF_NAME,
     CONF_SCAN_INTERVAL,
     CONF_TOKEN,
+    DEFAULT_NAME,
     DEFAULT_SCAN_INTERVAL,
     DOMAIN,
     MAX_SCAN_INTERVAL,
@@ -78,9 +80,6 @@ class GlovoConfigFlow(ConfigFlow, domain=DOMAIN):
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         """Handle the initial step."""
-        if self._async_current_entries():
-            return self.async_abort(reason="single_instance_allowed")
-
         errors: dict[str, str] = {}
         if user_input is not None:
             token_json, error = await _validate_refresh_token(
@@ -89,10 +88,15 @@ class GlovoConfigFlow(ConfigFlow, domain=DOMAIN):
             if error:
                 errors["base"] = error
             else:
-                await self.async_set_unique_id(DOMAIN)
-                self._abort_if_unique_id_configured()
+                # Allow several entries (one per Glovo account). Dedupe on the
+                # account id from the token when it is available.
+                account_id = glovo.get_account_id(token_json)
+                if account_id:
+                    await self.async_set_unique_id(account_id)
+                    self._abort_if_unique_id_configured()
+                name = (user_input.get(CONF_NAME) or "").strip() or DEFAULT_NAME
                 return self.async_create_entry(
-                    title="Glovo",
+                    title=name,
                     data={CONF_TOKEN: token_json},
                     options={
                         CONF_SCAN_INTERVAL: int(user_input[CONF_SCAN_INTERVAL]),
@@ -103,6 +107,7 @@ class GlovoConfigFlow(ConfigFlow, domain=DOMAIN):
             step_id="user",
             data_schema=vol.Schema(
                 {
+                    vol.Required(CONF_NAME, default=DEFAULT_NAME): str,
                     vol.Required(CONF_REFRESH_TOKEN): _REFRESH_TOKEN_SELECTOR,
                     vol.Required(
                         CONF_SCAN_INTERVAL, default=DEFAULT_SCAN_INTERVAL
@@ -131,6 +136,13 @@ class GlovoConfigFlow(ConfigFlow, domain=DOMAIN):
                 errors["base"] = error
             else:
                 entry = self._get_reauth_entry()
+                account_id = glovo.get_account_id(token_json)
+                if (
+                    account_id
+                    and entry.unique_id not in (None, DOMAIN)
+                    and account_id != entry.unique_id
+                ):
+                    return self.async_abort(reason="wrong_account")
                 return self.async_update_reload_and_abort(
                     entry,
                     data={**entry.data, CONF_TOKEN: token_json},
