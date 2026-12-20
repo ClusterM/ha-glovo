@@ -52,6 +52,10 @@ def _scan_interval_selector() -> selector.NumberSelector:
 
 async def _validate_refresh_token(hass, refresh_token: str) -> tuple[str | None, str | None]:
     """Validate a refresh token. Returns (token_json, error_code)."""
+    if refresh_token.strip().startswith("dh:"):
+        # Newer Delivery Hero identity tokens: Glovo's /oauth/refresh rejects
+        # them (invalid_token), so fail early with an accurate message.
+        return None, "unsupported_token_format"
     try:
         token_json = await hass.async_add_executor_job(
             glovo.build_token_json, refresh_token
