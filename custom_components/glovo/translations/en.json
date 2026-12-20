@@ -3,8 +3,9 @@
     "step": {
       "user": {
         "title": "Glovo",
-        "description": "Paste the refresh token from glovoapp.com (localStorage key `glovo_refresh_token`).",
+        "description": "Paste the refresh token from glovoapp.com (localStorage key `glovo_refresh_token`). Leave the account name empty to name the entry after your Glovo account.",
         "data": {
+          "name": "Account name (optional)",
           "refresh_token": "Refresh token",
           "scan_interval": "Update interval (seconds)"
         }
@@ -19,10 +20,15 @@
     },
     "error": {
       "invalid_auth": "Invalid refresh token.",
-      "cannot_connect": "Failed to connect to Glovo."
+      "unsupported_token_format": "This token starts with \"dh:\", which this integration cannot use. Log out of glovoapp.com, log in again in a private window and copy the new glovo_refresh_token.",
+      "cannot_connect": "Failed to connect to Glovo.",
+      "cannot_identify_account": "Could not determine the Glovo account from this token.",
+      "wrong_account": "This token belongs to a different Glovo account.",
+      "account_in_use": "This Glovo account is already configured in another entry.",
+      "name_exists": "An account with this name already exists."
     },
     "abort": {
-      "single_instance_allowed": "Glovo is already configured.",
+      "already_configured": "This Glovo account is already configured.",
       "reauth_successful": "Re-authentication was successful."
     }
   },
@@ -39,7 +45,11 @@
     },
     "error": {
       "invalid_auth": "Invalid refresh token.",
-      "cannot_connect": "Failed to connect to Glovo."
+      "unsupported_token_format": "This token starts with \"dh:\", which this integration cannot use. Log out of glovoapp.com, log in again in a private window and copy the new glovo_refresh_token.",
+      "cannot_connect": "Failed to connect to Glovo.",
+      "cannot_identify_account": "Could not determine the Glovo account from this token.",
+      "wrong_account": "This token belongs to a different Glovo account.",
+      "account_in_use": "This Glovo account is already configured in another entry."
     }
   },
   "entity": {

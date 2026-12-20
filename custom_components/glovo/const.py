@@ -15,6 +15,9 @@ CONF_REFRESH_TOKEN = "refresh_token"
 # ({"access_token", "refresh_token", "expires_at"}). Persisted in entry.data
 # so a fresh access token survives Home Assistant restarts.
 CONF_TOKEN = "token"
+# Friendly account name; used as the config entry title and device name.
+CONF_NAME = "name"
+DEFAULT_NAME = "Glovo"
 
 # Options keys.
 CONF_SCAN_INTERVAL = "scan_interval"

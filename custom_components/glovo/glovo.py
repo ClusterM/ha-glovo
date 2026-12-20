@@ -343,6 +343,25 @@ def _access_token_expires_at(access_token: str) -> int:
     return int(_decode_jwt_payload(access_token)["exp"])
 
 
+def get_account_id(token_json: str) -> str | None:
+    """Return the Glovo account id (`userId`) from the stored refresh token.
+
+    The refresh token is a JWT whose `payload` claim is a JSON string such as
+    '{"userId": 123, "deviceId": 456, "grantType": "PASSWORD"}'. Only `userId`
+    is used: it stays the same across logins, `deviceId` does not. Returns None
+    when the id cannot be read.
+    """
+    try:
+        token = parse_token_json(token_json).get("refresh_token")
+        if not isinstance(token, str):
+            return None
+        inner = json.loads(_decode_jwt_payload(token)["payload"])
+        user_id = inner.get("userId")
+    except (KeyError, ValueError, IndexError, AttributeError, RuntimeError):
+        return None
+    return str(user_id) if user_id else None
+
+
 def parse_token_json(token_json: str) -> dict[str, Any]:
     """Parse token state from a JSON string. Empty/whitespace -> {}."""
     if not token_json or not token_json.strip():
@@ -484,6 +503,29 @@ def _authed_get(
     if query:
         url = f"{url}?{urllib.parse.urlencode(query)}"
     return _request_json("GET", url, access_token=access_token), token_json
+
+
+def get_profile_email(
+    token_json: str,
+    *,
+    refresh_margin_sec: int = DEFAULT_REFRESH_MARGIN_SEC,
+) -> tuple[str | None, str]:
+    """Return the account email (display only) and the possibly updated token JSON.
+
+    GET /v3/me returns the full customer profile (name, phone, ...). Only the
+    `email` field is read; nothing else is kept. The caller must persist the
+    returned token JSON, since the refresh token may have rotated.
+    """
+    data, token_json = _authed_get(
+        token_json, "/v3/me", refresh_margin_sec=refresh_margin_sec
+    )
+    email = data.get("email") if isinstance(data, dict) else None
+    return (email if isinstance(email, str) and "@" in email else None), token_json
+
+
+def email_username(email: str) -> str:
+    """Return the part of an email before the '@' (display only)."""
+    return email.partition("@")[0]
 
 
 def get_orders_list(

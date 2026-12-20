@@ -39,6 +39,8 @@ The integration authenticates with a **refresh token** taken from your browser s
 
 This long-lived token is exchanged for a short-lived access token by the integration; you only need to provide it once.
 
+The token is a long string starting with `eyJ`. If yours starts with `dh:`, Glovo issued a token type the integration cannot use. Log out, log in again in a private window and copy the new `glovo_refresh_token`. In testing, a login that asked for the SMS verification code returned an `eyJ` token, while a repeat login from an already trusted browser returned a `dh:` token.
+
 ## Configuration
 
 1. Settings → **Devices & Services** → **Add Integration** → **Glovo**
@@ -47,13 +49,13 @@ This long-lived token is exchanged for a short-lived access token by the integra
 
 Use **Configure** (Options) later to change the update interval, or to paste a new refresh token (leave the token field empty to keep the current one).
 
-> Only a single Glovo account (one integration entry) is supported.
+> Multiple accounts are supported: add the integration once per account, each with its own refresh token. The optional **Account name** becomes the device name and part of the entity IDs. If left empty it defaults to the part of the account email before the `@` (for example `Glovo (jane.doe)`), or `Glovo <account id>` if the email can't be fetched. The same account can't be added twice.
 
 Make sure your Home Assistant **timezone** is set correctly under **Settings → System → General**. ETA windows (`Original ETA`, scheduled delivery times) and minute countdowns (`ETA min` / `ETA max`) are calculated in that timezone — a wrong value will shift all arrival times.
 
 ## Entities
 
-All entities are grouped under one **Glovo** device. When there is no active order, sensors report empty/idle values rather than becoming unavailable.
+All entities of an account are grouped under one device named after the account (default **Glovo**). When there is no active order, sensors report empty/idle values rather than becoming unavailable.
 
 ### Sensors
 
