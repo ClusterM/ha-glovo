@@ -334,8 +334,7 @@ class GlovoApiError(RuntimeError):
 
 
 def _decode_jwt_payload(token: str) -> dict[str, Any]:
-    # Newer Glovo tokens are wrapped as "dh:<id>:<jwt>"; a JWT never contains ":".
-    payload_b64 = token.rsplit(":", 1)[-1].split(".")[1]
+    payload_b64 = token.split(".")[1]
     padding = "=" * (-len(payload_b64) % 4)
     return json.loads(base64.urlsafe_b64decode(payload_b64 + padding))
 
@@ -345,30 +344,20 @@ def _access_token_expires_at(access_token: str) -> int:
 
 
 def get_account_id(token_json: str) -> str | None:
-    """Return the stable Glovo account id from a token JSON.
+    """Return the Glovo account id (`userId`) from the stored refresh token.
 
-    Uses a single source on purpose so setup, re-auth and options always derive
-    the same id: the stored *refresh* token. Glovo has issued it in two formats,
-    both carrying the same numeric customer id (verified against `GET /v3/me`):
-
-    * legacy: a `payload` claim holding a JSON string such as
-      '{"userId": 123, "deviceId": 456, "grantType": "PASSWORD"}'
-      (`deviceId` changes per login, so it is ignored);
-    * current: "dh:<id>:<jwt>" whose JWT has the customer id in `sub`.
-
-    Returns None when the id cannot be read.
+    The refresh token is a JWT whose `payload` claim is a JSON string such as
+    '{"userId": 123, "deviceId": 456, "grantType": "PASSWORD"}'. Only `userId`
+    is used: it stays the same across logins, `deviceId` does not. Returns None
+    when the id cannot be read.
     """
     try:
         token = parse_token_json(token_json).get("refresh_token")
         if not isinstance(token, str):
             return None
-        claims = _decode_jwt_payload(token)
-        inner = claims.get("payload")
-        if isinstance(inner, str):
-            inner = json.loads(inner)
-        user_id = inner.get("userId") if isinstance(inner, dict) else None
-        user_id = user_id or claims.get("sub")
-    except (ValueError, IndexError, AttributeError, RuntimeError):
+        inner = json.loads(_decode_jwt_payload(token)["payload"])
+        user_id = inner.get("userId")
+    except (KeyError, ValueError, IndexError, AttributeError, RuntimeError):
         return None
     return str(user_id) if user_id else None
 

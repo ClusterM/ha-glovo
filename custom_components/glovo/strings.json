@@ -20,7 +20,7 @@
     },
     "error": {
       "invalid_auth": "Invalid refresh token.",
-      "unsupported_token_format": "This token starts with \"dh:\", a newer Glovo token format that this integration cannot use yet.",
+      "unsupported_token_format": "This token starts with \"dh:\", which this integration cannot use. Log out of glovoapp.com, log in again in a private window and copy the new glovo_refresh_token.",
       "cannot_connect": "Failed to connect to Glovo.",
       "cannot_identify_account": "Could not determine the Glovo account from this token.",
       "wrong_account": "This token belongs to a different Glovo account.",
@@ -45,7 +45,7 @@
     },
     "error": {
       "invalid_auth": "Invalid refresh token.",
-      "unsupported_token_format": "This token starts with \"dh:\", a newer Glovo token format that this integration cannot use yet.",
+      "unsupported_token_format": "This token starts with \"dh:\", which this integration cannot use. Log out of glovoapp.com, log in again in a private window and copy the new glovo_refresh_token.",
       "cannot_connect": "Failed to connect to Glovo.",
       "cannot_identify_account": "Could not determine the Glovo account from this token.",
       "wrong_account": "This token belongs to a different Glovo account.",

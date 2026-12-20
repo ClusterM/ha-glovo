@@ -53,8 +53,8 @@ def _scan_interval_selector() -> selector.NumberSelector:
 async def _validate_refresh_token(hass, refresh_token: str) -> tuple[str | None, str | None]:
     """Validate a refresh token. Returns (token_json, error_code)."""
     if refresh_token.strip().startswith("dh:"):
-        # Newer Delivery Hero identity tokens: Glovo's /oauth/refresh rejects
-        # them (invalid_token), so fail early with an accurate message.
+        # /oauth/refresh answers 401 for these, so say why instead of
+        # reporting an invalid token.
         return None, "unsupported_token_format"
     try:
         token_json = await hass.async_add_executor_job(
@@ -129,7 +129,35 @@ def _check_entry_account(
     return None, None
 
 
-class GlovoConfigFlow(ConfigFlow, domain=DOMAIN):
+class _ValidatedTokenMixin:
+    """Reuse a validated token when the same form is submitted again.
+
+    Validating exchanges the pasted refresh token, which can invalidate it. If
+    a later check fails and the form is shown again, the already validated
+    token JSON is used instead of exchanging the pasted token a second time.
+    """
+
+    hass: HomeAssistant
+    _validated: tuple[str, str] | None = None  # (pasted token, token_json)
+
+    async def _async_validate_token(
+        self, pasted: str
+    ) -> tuple[str | None, str | None]:
+        """Validate a pasted token, or return the result of an earlier call."""
+        pasted = pasted.strip()
+        if self._validated is not None and self._validated[0] == pasted:
+            return self._validated[1], None
+        token_json, error = await _validate_refresh_token(self.hass, pasted)
+        if token_json is not None and error is None:
+            self._validated = (pasted, token_json)
+        return token_json, error
+
+    def _remember_token_json(self, pasted: str, token_json: str) -> None:
+        """Replace the stored result after the token was rotated again."""
+        self._validated = (pasted.strip(), token_json)
+
+
+class GlovoConfigFlow(_ValidatedTokenMixin, ConfigFlow, domain=DOMAIN):
     """Handle the Glovo config flow."""
 
     VERSION = 1
@@ -146,8 +174,8 @@ class GlovoConfigFlow(ConfigFlow, domain=DOMAIN):
         """Handle the initial step."""
         errors: dict[str, str] = {}
         if user_input is not None:
-            token_json, error = await _validate_refresh_token(
-                self.hass, user_input[CONF_REFRESH_TOKEN]
+            token_json, error = await self._async_validate_token(
+                user_input[CONF_REFRESH_TOKEN]
             )
             if error:
                 errors["base"] = error
@@ -167,6 +195,10 @@ class GlovoConfigFlow(ConfigFlow, domain=DOMAIN):
                     if not name:
                         name, token_json = await _default_account_name(
                             self.hass, token_json, account_id
+                        )
+                        # The profile lookup may have rotated the token again.
+                        self._remember_token_json(
+                            user_input[CONF_REFRESH_TOKEN], token_json
                         )
                     if name.casefold() in {
                         e.title.casefold()
@@ -210,8 +242,8 @@ class GlovoConfigFlow(ConfigFlow, domain=DOMAIN):
         """Ask the user for a new refresh token."""
         errors: dict[str, str] = {}
         if user_input is not None:
-            token_json, error = await _validate_refresh_token(
-                self.hass, user_input[CONF_REFRESH_TOKEN]
+            token_json, error = await self._async_validate_token(
+                user_input[CONF_REFRESH_TOKEN]
             )
             if error:
                 errors["base"] = error
@@ -239,7 +271,7 @@ class GlovoConfigFlow(ConfigFlow, domain=DOMAIN):
         )
 
 
-class GlovoOptionsFlow(OptionsFlow):
+class GlovoOptionsFlow(_ValidatedTokenMixin, OptionsFlow):
     """Handle Glovo options: scan interval and optional refresh token change."""
 
     async def async_step_init(
@@ -254,9 +286,7 @@ class GlovoOptionsFlow(OptionsFlow):
         if user_input is not None:
             refresh_token = (user_input.get(CONF_REFRESH_TOKEN) or "").strip()
             if refresh_token:
-                token_json, error = await _validate_refresh_token(
-                    self.hass, refresh_token
-                )
+                token_json, error = await self._async_validate_token(refresh_token)
                 if error:
                     errors["base"] = error
                 else:
