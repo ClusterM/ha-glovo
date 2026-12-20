@@ -334,7 +334,8 @@ class GlovoApiError(RuntimeError):
 
 
 def _decode_jwt_payload(token: str) -> dict[str, Any]:
-    payload_b64 = token.split(".")[1]
+    # Newer Glovo tokens are wrapped as "dh:<id>:<jwt>"; a JWT never contains ":".
+    payload_b64 = token.rsplit(":", 1)[-1].split(".")[1]
     padding = "=" * (-len(payload_b64) % 4)
     return json.loads(base64.urlsafe_b64decode(payload_b64 + padding))
 
@@ -344,32 +345,32 @@ def _access_token_expires_at(access_token: str) -> int:
 
 
 def get_account_id(token_json: str) -> str | None:
-    """Best-effort stable account identifier from a token JSON.
+    """Return the stable Glovo account id from a token JSON.
 
-    Glovo JWTs carry a `payload` claim that is itself a JSON string, e.g.
-    '{"userId": 123, "deviceId": 456, "grantType": "PASSWORD"}'. `userId` is
-    stable across refreshes (deviceId is not, so it is deliberately ignored).
+    Uses a single source on purpose so setup, re-auth and options always derive
+    the same id: the stored *refresh* token. Glovo has issued it in two formats,
+    both carrying the same numeric customer id (verified against `GET /v3/me`):
+
+    * legacy: a `payload` claim holding a JSON string such as
+      '{"userId": 123, "deviceId": 456, "grantType": "PASSWORD"}'
+      (`deviceId` changes per login, so it is ignored);
+    * current: "dh:<id>:<jwt>" whose JWT has the customer id in `sub`.
+
+    Returns None when the id cannot be read.
     """
     try:
-        state = parse_token_json(token_json)
-    except (ValueError, RuntimeError):
-        return None
-    for key in ("refresh_token", "access_token"):
-        token = state.get(key)
+        token = parse_token_json(token_json).get("refresh_token")
         if not isinstance(token, str):
-            continue
-        try:
-            claims = _decode_jwt_payload(token)
-            inner = claims.get("payload")
-            if isinstance(inner, str):
-                inner = json.loads(inner)
-            user_id = inner.get("userId") if isinstance(inner, dict) else None
-            user_id = user_id or claims.get("sub")
-        except (ValueError, IndexError, AttributeError):
-            continue
-        if user_id:
-            return str(user_id)
-    return None
+            return None
+        claims = _decode_jwt_payload(token)
+        inner = claims.get("payload")
+        if isinstance(inner, str):
+            inner = json.loads(inner)
+        user_id = inner.get("userId") if isinstance(inner, dict) else None
+        user_id = user_id or claims.get("sub")
+    except (ValueError, IndexError, AttributeError, RuntimeError):
+        return None
+    return str(user_id) if user_id else None
 
 
 def parse_token_json(token_json: str) -> dict[str, Any]:
@@ -513,6 +514,29 @@ def _authed_get(
     if query:
         url = f"{url}?{urllib.parse.urlencode(query)}"
     return _request_json("GET", url, access_token=access_token), token_json
+
+
+def get_profile_email(
+    token_json: str,
+    *,
+    refresh_margin_sec: int = DEFAULT_REFRESH_MARGIN_SEC,
+) -> tuple[str | None, str]:
+    """Return the account email (display only) and the possibly updated token JSON.
+
+    GET /v3/me returns the full customer profile (name, phone, ...). Only the
+    `email` field is read; nothing else is kept. The caller must persist the
+    returned token JSON, since the refresh token may have rotated.
+    """
+    data, token_json = _authed_get(
+        token_json, "/v3/me", refresh_margin_sec=refresh_margin_sec
+    )
+    email = data.get("email") if isinstance(data, dict) else None
+    return (email if isinstance(email, str) and "@" in email else None), token_json
+
+
+def email_username(email: str) -> str:
+    """Return the part of an email before the '@' (display only)."""
+    return email.partition("@")[0]
 
 
 def get_orders_list(

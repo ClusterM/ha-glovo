@@ -47,13 +47,13 @@ This long-lived token is exchanged for a short-lived access token by the integra
 
 Use **Configure** (Options) later to change the update interval, or to paste a new refresh token (leave the token field empty to keep the current one).
 
-> Only a single Glovo account (one integration entry) is supported.
+> Multiple Glovo accounts are supported: add the integration once per account. The optional **Account name** becomes the device name and part of the entity IDs; if left empty it defaults to `Glovo (jane.doe)` (the part of your account email before the `@`), or `Glovo <your account id>` if the email can't be fetched. Each account needs its own refresh token (log in to glovoapp.com separately, e.g. in a private window), and the same account cannot be added twice.
 
 Make sure your Home Assistant **timezone** is set correctly under **Settings → System → General**. ETA windows (`Original ETA`, scheduled delivery times) and minute countdowns (`ETA min` / `ETA max`) are calculated in that timezone — a wrong value will shift all arrival times.
 
 ## Entities
 
-All entities are grouped under one **Glovo** device. When there is no active order, sensors report empty/idle values rather than becoming unavailable.
+All entities of an account are grouped under one device named after the account (default **Glovo**). When there is no active order, sensors report empty/idle values rather than becoming unavailable.
 
 ### Sensors
 

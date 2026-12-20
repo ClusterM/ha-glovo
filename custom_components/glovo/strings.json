@@ -3,9 +3,9 @@
     "step": {
       "user": {
         "title": "Glovo",
-        "description": "Paste the refresh token from glovoapp.com (localStorage key `glovo_refresh_token`).",
+        "description": "Paste the refresh token from glovoapp.com (localStorage key `glovo_refresh_token`). Leave the account name empty to name the entry after your Glovo account.",
         "data": {
-          "name": "Account name",
+          "name": "Account name (optional)",
           "refresh_token": "Refresh token",
           "scan_interval": "Update interval (seconds)"
         }
@@ -20,11 +20,14 @@
     },
     "error": {
       "invalid_auth": "Invalid refresh token.",
-      "cannot_connect": "Failed to connect to Glovo."
+      "cannot_connect": "Failed to connect to Glovo.",
+      "cannot_identify_account": "Could not determine the Glovo account from this token.",
+      "wrong_account": "This token belongs to a different Glovo account.",
+      "account_in_use": "This Glovo account is already configured in another entry.",
+      "name_exists": "An account with this name already exists."
     },
     "abort": {
       "already_configured": "This Glovo account is already configured.",
-      "wrong_account": "The token belongs to a different Glovo account.",
       "reauth_successful": "Re-authentication was successful."
     }
   },
@@ -41,7 +44,10 @@
     },
     "error": {
       "invalid_auth": "Invalid refresh token.",
-      "cannot_connect": "Failed to connect to Glovo."
+      "cannot_connect": "Failed to connect to Glovo.",
+      "cannot_identify_account": "Could not determine the Glovo account from this token.",
+      "wrong_account": "This token belongs to a different Glovo account.",
+      "account_in_use": "This Glovo account is already configured in another entry."
     }
   },
   "entity": {

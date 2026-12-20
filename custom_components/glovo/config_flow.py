@@ -9,11 +9,12 @@ from typing import Any
 import voluptuous as vol
 
 from homeassistant.config_entries import (
+    ConfigEntry,
     ConfigFlow,
     ConfigFlowResult,
     OptionsFlow,
 )
-from homeassistant.core import callback
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import selector
 
 from . import glovo
@@ -65,6 +66,65 @@ async def _validate_refresh_token(hass, refresh_token: str) -> tuple[str | None,
     return token_json, None
 
 
+def _is_legacy_unique_id(unique_id: str | None) -> bool:
+    """Entries created before multi-account support have no real account id."""
+    return unique_id in (None, DOMAIN)
+
+
+async def _default_account_name(
+    hass: HomeAssistant, token_json: str, account_id: str
+) -> tuple[str, str]:
+    """Build a default entry name tied to the account. Returns (name, token_json).
+
+    Uses the account email username (before the "@") when the profile can be fetched, otherwise the
+    account id. Never fails: the profile lookup is display-only. The returned
+    token JSON must be stored, as the lookup may have rotated the refresh token.
+    """
+    try:
+        email, token_json = await hass.async_add_executor_job(
+            glovo.get_profile_email, token_json
+        )
+    except Exception:  # noqa: BLE001 - cosmetic lookup must never block setup
+        _LOGGER.debug("Could not fetch Glovo profile for the default name")
+        email = None
+    if email:
+        return f"{DEFAULT_NAME} ({glovo.email_username(email)})", token_json
+    return f"{DEFAULT_NAME} {account_id}", token_json
+
+
+def _account_in_use(
+    hass: HomeAssistant, account_id: str, exclude: ConfigEntry | None = None
+) -> bool:
+    """Return True when another entry already uses this account id."""
+    return any(
+        e.unique_id == account_id and (exclude is None or e.entry_id != exclude.entry_id)
+        for e in hass.config_entries.async_entries(DOMAIN)
+    )
+
+
+def _check_entry_account(
+    hass: HomeAssistant, entry: ConfigEntry, token_json: str
+) -> tuple[str | None, str | None]:
+    """Check a new token belongs to the account an existing entry tracks.
+
+    Returns (unique_id_to_store, error_code). For legacy entries (no real
+    account id yet) the id read from the token is returned so the caller can
+    persist it, unless another entry already tracks that account.
+    """
+    account_id = glovo.get_account_id(token_json)
+    if _is_legacy_unique_id(entry.unique_id):
+        if account_id is None:
+            return None, None  # nothing to compare against; keep legacy state
+        if _account_in_use(hass, account_id, exclude=entry):
+            return None, "account_in_use"
+        return account_id, None
+    if account_id is None:
+        return None, "cannot_identify_account"
+    if account_id != entry.unique_id:
+        return None, "wrong_account"
+    return None, None
+
+
 class GlovoConfigFlow(ConfigFlow, domain=DOMAIN):
     """Handle the Glovo config flow."""
 
@@ -88,26 +148,43 @@ class GlovoConfigFlow(ConfigFlow, domain=DOMAIN):
             if error:
                 errors["base"] = error
             else:
-                # Allow several entries (one per Glovo account). Dedupe on the
-                # account id from the token when it is available.
+                # One entry per Glovo account; dedupe on the account id.
                 account_id = glovo.get_account_id(token_json)
-                if account_id:
+                if account_id is None:
+                    errors["base"] = "cannot_identify_account"
+                else:
+                    # Dedupe on the account first, so re-adding an account never
+                    # reports a misleading name clash.
                     await self.async_set_unique_id(account_id)
                     self._abort_if_unique_id_configured()
-                name = (user_input.get(CONF_NAME) or "").strip() or DEFAULT_NAME
-                return self.async_create_entry(
-                    title=name,
-                    data={CONF_TOKEN: token_json},
-                    options={
-                        CONF_SCAN_INTERVAL: int(user_input[CONF_SCAN_INTERVAL]),
-                    },
-                )
+                    # Blank name -> tie it to the account, e.g.
+                    # "Glovo (jane.doe)" or "Glovo 69769802".
+                    name = (user_input.get(CONF_NAME) or "").strip()
+                    if not name:
+                        name, token_json = await _default_account_name(
+                            self.hass, token_json, account_id
+                        )
+                    if name.casefold() in {
+                        e.title.casefold()
+                        for e in self.hass.config_entries.async_entries(DOMAIN)
+                    }:
+                        errors[CONF_NAME] = "name_exists"
+                    else:
+                        return self.async_create_entry(
+                            title=name,
+                            data={CONF_TOKEN: token_json},
+                            options={
+                                CONF_SCAN_INTERVAL: int(
+                                    user_input[CONF_SCAN_INTERVAL]
+                                ),
+                            },
+                        )
 
         return self.async_show_form(
             step_id="user",
             data_schema=vol.Schema(
                 {
-                    vol.Required(CONF_NAME, default=DEFAULT_NAME): str,
+                    vol.Optional(CONF_NAME): str,
                     vol.Required(CONF_REFRESH_TOKEN): _REFRESH_TOKEN_SELECTOR,
                     vol.Required(
                         CONF_SCAN_INTERVAL, default=DEFAULT_SCAN_INTERVAL
@@ -136,17 +213,18 @@ class GlovoConfigFlow(ConfigFlow, domain=DOMAIN):
                 errors["base"] = error
             else:
                 entry = self._get_reauth_entry()
-                account_id = glovo.get_account_id(token_json)
-                if (
-                    account_id
-                    and entry.unique_id not in (None, DOMAIN)
-                    and account_id != entry.unique_id
-                ):
-                    return self.async_abort(reason="wrong_account")
-                return self.async_update_reload_and_abort(
-                    entry,
-                    data={**entry.data, CONF_TOKEN: token_json},
-                )
+                unique_id, error = _check_entry_account(self.hass, entry, token_json)
+                if error:
+                    errors["base"] = error
+                else:
+                    kwargs: dict[str, Any] = {}
+                    if unique_id:
+                        kwargs["unique_id"] = unique_id
+                    return self.async_update_reload_and_abort(
+                        entry,
+                        data={**entry.data, CONF_TOKEN: token_json},
+                        **kwargs,
+                    )
 
         return self.async_show_form(
             step_id="reauth_confirm",
@@ -178,10 +256,20 @@ class GlovoOptionsFlow(OptionsFlow):
                 if error:
                     errors["base"] = error
                 else:
-                    self.hass.config_entries.async_update_entry(
-                        self.config_entry,
-                        data={**self.config_entry.data, CONF_TOKEN: token_json},
+                    unique_id, error = _check_entry_account(
+                        self.hass, self.config_entry, token_json
                     )
+                    if error:
+                        errors["base"] = error
+                    else:
+                        kwargs: dict[str, Any] = {}
+                        if unique_id:
+                            kwargs["unique_id"] = unique_id
+                        self.hass.config_entries.async_update_entry(
+                            self.config_entry,
+                            data={**self.config_entry.data, CONF_TOKEN: token_json},
+                            **kwargs,
+                        )
             if not errors:
                 return self.async_create_entry(
                     data={CONF_SCAN_INTERVAL: int(user_input[CONF_SCAN_INTERVAL])}
